@@ -1,0 +1,10 @@
+<article class="metric-card @Tone">
+    <div class="metric-label">@Label</div>
+    <div class="metric-value">@Value</div>
+</article>
+
+@code {
+    [Parameter] public string Label { get; set; } = string.Empty;
+    [Parameter] public string Value { get; set; } = string.Empty;
+    [Parameter] public string Tone { get; set; } = "info";
+}

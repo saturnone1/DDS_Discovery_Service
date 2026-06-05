@@ -1,0 +1,297 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: dds-discovery-smoke
+  labels:
+    app: dds-discovery-smoke
+spec:
+  serviceName: dds-discovery-peer
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dds-discovery-smoke
+  template:
+    metadata:
+      labels:
+        app: dds-discovery-smoke
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: dds-discovery
+          image: localhost:5000/dds-discovery:latest
+          imagePullPolicy: Always
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: DDS_DISCOVERY_BIND_ADDRESS
+              value: 0.0.0.0
+            - name: DDS_DISCOVERY_BASE_PORT
+              value: "7400"
+            - name: DDS_DISCOVERY_DOMAINS
+              value: all
+            - name: DDS_DISCOVERY_DOMAIN_ID_GAIN
+              value: "250"
+            - name: DDS_DISCOVERY_PARTICIPANT_ID_GAIN
+              value: "2"
+            - name: DDS_DISCOVERY_BUILTIN_MULTICAST_PORT_OFFSET
+              value: "0"
+            - name: DDS_DISCOVERY_BUILTIN_UNICAST_PORT_OFFSET
+              value: "10"
+            - name: DDS_DISCOVERY_SERVICE_PARTICIPANT_INDEX
+              value: "0"
+            - name: DDS_DISCOVERY_TARGET_PARTICIPANT_INDEX_START
+              value: "0"
+            - name: DDS_DISCOVERY_TARGET_PARTICIPANT_INDEX_END
+              value: "32"
+            - name: DDS_DISCOVERY_MULTICAST_OBSERVER_ENABLED
+              value: "true"
+            - name: DDS_DISCOVERY_MULTICAST_ADDRESS
+              value: 239.255.0.1
+            - name: DDS_DISCOVERY_ENDPOINT_TTL_SECONDS
+              value: "30"
+            - name: DDS_DISCOVERY_REPLAY_CACHE_PER_ENDPOINT
+              value: "1"
+            - name: DDS_DISCOVERY_MAX_ENDPOINTS_PER_DOMAIN
+              value: "0"
+            - name: DDS_DISCOVERY_MAX_DATAGRAM_BYTES
+              value: "65535"
+            - name: DDS_DISCOVERY_OUTBOUND_QUEUE_CAPACITY
+              value: "8192"
+            - name: DDS_DISCOVERY_SEND_WORKER_COUNT
+              value: "2"
+            - name: DDS_DISCOVERY_SOCKET_RECEIVE_BUFFER_BYTES
+              value: "4194304"
+            - name: DDS_DISCOVERY_SOCKET_SEND_BUFFER_BYTES
+              value: "1048576"
+            - name: DDS_DISCOVERY_PEER_PORT
+              value: "8080"
+            - name: DDS_DISCOVERY_PEER_SERVICE_DNS
+              value: dds-discovery-peer.default.svc.cluster.local
+            - name: DDS_DISCOVERY_GOSSIP_INTERVAL_SECONDS
+              value: "2"
+            - name: DDS_DISCOVERY_PEER_RESOLVE_INTERVAL_SECONDS
+              value: "10"
+            - name: DDS_DISCOVERY_LOG_PACKETS
+              value: "true"
+          ports:
+            - containerPort: 8080
+              name: peer
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: peer
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: peer
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dds-discovery
+  labels:
+    app: dds-discovery-smoke
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: dds-discovery-smoke
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dds-discovery-peer
+  labels:
+    app: dds-discovery-smoke
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: dds-discovery-smoke
+  ports:
+    - name: peer
+      port: 8080
+      targetPort: peer
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: asap-a
+  labels:
+    app: asap-a
+    smoke: asap-dds-discovery
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: asap-a
+  template:
+    metadata:
+      labels:
+        app: asap-a
+        smoke: asap-dds-discovery
+    spec:
+      containers:
+        - name: asap
+          image: localhost:5000/asap:latest
+          imagePullPolicy: Always
+          env:
+            - name: ASPNETCORE_URLS
+              value: http://+:5226
+            - name: ASAP__NatsUrl
+              value: nats://localhost:4222
+            - name: ASAP__UdsSocketPath
+              value: /var/run/asap/grpc.sock
+            - name: ASAP__DefaultTargetUdsSocketPath
+              value: /var/run/dds-ambassador/grpc.sock
+            - name: ASAP__DdsDiscoveryMode
+              value: PeerToPeer
+            - name: ASAP__DdsInitialPeers
+              value: "[0]@builtin.udpv4://dds-discovery.default.svc.cluster.local"
+            - name: ASAP__DdsMulticastAddress
+              value: ""
+            - name: UDS_SOCKET_PATH
+              value: /var/run/asap/grpc.sock
+            - name: DEFAULT_TARGET_UDS_SOCKET_PATH
+              value: /var/run/dds-ambassador/grpc.sock
+          ports:
+            - containerPort: 5226
+              name: http
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+        - name: nats-server
+          image: localhost:5000/nats:2.10-alpine
+          imagePullPolicy: IfNotPresent
+          args:
+            - -p
+            - "4222"
+            - -a
+            - "127.0.0.1"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: asap-a-ui
+  labels:
+    app: asap-a
+spec:
+  type: LoadBalancer
+  selector:
+    app: asap-a
+  ports:
+    - name: http
+      port: 5226
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: asap-b
+  labels:
+    app: asap-b
+    smoke: asap-dds-discovery
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: asap-b
+  template:
+    metadata:
+      labels:
+        app: asap-b
+        smoke: asap-dds-discovery
+    spec:
+      containers:
+        - name: asap
+          image: localhost:5000/asap:latest
+          imagePullPolicy: Always
+          env:
+            - name: ASPNETCORE_URLS
+              value: http://+:5226
+            - name: ASAP__NatsUrl
+              value: nats://localhost:4222
+            - name: ASAP__UdsSocketPath
+              value: /var/run/asap/grpc.sock
+            - name: ASAP__DefaultTargetUdsSocketPath
+              value: /var/run/dds-ambassador/grpc.sock
+            - name: ASAP__DdsDiscoveryMode
+              value: PeerToPeer
+            - name: ASAP__DdsInitialPeers
+              value: "[0]@builtin.udpv4://dds-discovery.default.svc.cluster.local"
+            - name: ASAP__DdsMulticastAddress
+              value: ""
+            - name: UDS_SOCKET_PATH
+              value: /var/run/asap/grpc.sock
+            - name: DEFAULT_TARGET_UDS_SOCKET_PATH
+              value: /var/run/dds-ambassador/grpc.sock
+          ports:
+            - containerPort: 5226
+              name: http
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+        - name: nats-server
+          image: localhost:5000/nats:2.10-alpine
+          imagePullPolicy: IfNotPresent
+          args:
+            - -p
+            - "4222"
+            - -a
+            - "127.0.0.1"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: asap-b-ui
+  labels:
+    app: asap-b
+spec:
+  type: LoadBalancer
+  selector:
+    app: asap-b
+  ports:
+    - name: http
+      port: 5227
+      targetPort: http

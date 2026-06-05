@@ -1,0 +1,180 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: dds-discovery
+  labels:
+    app: dds-discovery
+spec:
+  serviceName: dds-discovery-peer
+  replicas: 3
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app: dds-discovery
+  template:
+    metadata:
+      labels:
+        app: dds-discovery
+    spec:
+      terminationGracePeriodSeconds: 30
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: dds-discovery
+                topologyKey: kubernetes.io/hostname
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: dds-discovery
+      containers:
+        - name: dds-discovery
+          image: localhost:5000/dds-discovery:latest
+          imagePullPolicy: Always
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: DDS_DISCOVERY_BIND_ADDRESS
+              value: 0.0.0.0
+            - name: DDS_DISCOVERY_BASE_PORT
+              value: "7400"
+            - name: DDS_DISCOVERY_DOMAINS
+              value: all
+            - name: DDS_DISCOVERY_DOMAIN_ID_GAIN
+              value: "250"
+            - name: DDS_DISCOVERY_PARTICIPANT_ID_GAIN
+              value: "2"
+            - name: DDS_DISCOVERY_BUILTIN_MULTICAST_PORT_OFFSET
+              value: "0"
+            - name: DDS_DISCOVERY_BUILTIN_UNICAST_PORT_OFFSET
+              value: "10"
+            - name: DDS_DISCOVERY_SERVICE_PARTICIPANT_INDEX
+              value: "0"
+            - name: DDS_DISCOVERY_TARGET_PARTICIPANT_INDEX_START
+              value: "0"
+            - name: DDS_DISCOVERY_TARGET_PARTICIPANT_INDEX_END
+              value: "32"
+            - name: DDS_DISCOVERY_MULTICAST_OBSERVER_ENABLED
+              value: "true"
+            - name: DDS_DISCOVERY_MULTICAST_ADDRESS
+              value: 239.255.0.1
+            - name: DDS_DISCOVERY_ENDPOINT_TTL_SECONDS
+              value: "30"
+            - name: DDS_DISCOVERY_REPLAY_CACHE_PER_ENDPOINT
+              value: "1"
+            - name: DDS_DISCOVERY_MAX_ENDPOINTS_PER_DOMAIN
+              value: "0"
+            - name: DDS_DISCOVERY_MAX_DATAGRAM_BYTES
+              value: "65535"
+            - name: DDS_DISCOVERY_OUTBOUND_QUEUE_CAPACITY
+              value: "8192"
+            - name: DDS_DISCOVERY_SEND_WORKER_COUNT
+              value: "2"
+            - name: DDS_DISCOVERY_SOCKET_RECEIVE_BUFFER_BYTES
+              value: "4194304"
+            - name: DDS_DISCOVERY_SOCKET_SEND_BUFFER_BYTES
+              value: "1048576"
+            - name: DDS_DISCOVERY_PEER_PORT
+              value: "8080"
+            - name: DDS_DISCOVERY_PEER_SERVICE_DNS
+              value: dds-discovery-peer.default.svc.cluster.local
+            - name: DDS_DISCOVERY_GOSSIP_INTERVAL_SECONDS
+              value: "2"
+            - name: DDS_DISCOVERY_PEER_RESOLVE_INTERVAL_SECONDS
+              value: "10"
+            - name: DDS_DISCOVERY_LOG_PACKETS
+              value: "false"
+          ports:
+            - containerPort: 8080
+              name: peer
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: peer
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: peer
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dds-discovery
+  labels:
+    app: dds-discovery
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: dds-discovery
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dds-discovery-peer
+  labels:
+    app: dds-discovery
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: dds-discovery
+  ports:
+    - name: peer
+      port: 8080
+      targetPort: peer
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dds-discovery-ui
+  labels:
+    app: dds-discovery
+spec:
+  type: LoadBalancer
+  selector:
+    app: dds-discovery
+  ports:
+    - name: http
+      port: 8080
+      targetPort: peer
+      protocol: TCP
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: dds-discovery
+  labels:
+    app: dds-discovery
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: dds-discovery
