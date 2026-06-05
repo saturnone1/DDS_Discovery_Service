@@ -1,0 +1,367 @@
+@page "/ui"
+@implements IAsyncDisposable
+@inject DiscoveryMonitorService MonitorService
+
+<PageTitle>DDS Discovery Monitor</PageTitle>
+
+<main class="monitor-shell">
+    <header class="monitor-topbar">
+        <div class="brand-row">
+            <div class="brand-mark">DDS</div>
+            <div class="brand-copy">
+                <h1>DDS Discovery Service</h1>
+                <div class="brand-sub">RTI Connext discovery relay</div>
+            </div>
+            <span class="company-pill">LIG Defense&amp;Aerospace</span>
+            <span class="monitor-tooltip">
+                <button class="info-button" type="button" aria-label="정보">i</button>
+                <span class="monitor-tooltip-box" role="tooltip">@AuthorInfo</span>
+            </span>
+            <span class="version-pill">@AppVersion</span>
+        </div>
+
+        <div class="toolbar">
+            <span class="status-pill @(Ready ? "ok" : "warn")">@(Ready ? "준비됨" : "대기")</span>
+            <span class="time-chip">@CurrentTimeText</span>
+            <select @onchange="OnTimeModeChanged" value="@_timeMode" aria-label="시간 표기">
+                <option value="@TimeDisplayMode.Kst">KST</option>
+                <option value="@TimeDisplayMode.Utc">UTC</option>
+                <option value="@TimeDisplayMode.UnixEpoch">Unix Epoch</option>
+            </select>
+            <button type="button" @onclick="RefreshAllAsync">새로고침</button>
+            <select @onchange="OnRefreshIntervalChanged" value="@RefreshMode" aria-label="새로고침 주기">
+                <option value="2">2초</option>
+                <option value="5">5초</option>
+                <option value="10">10초</option>
+                <option value="0">정지</option>
+            </select>
+        </div>
+    </header>
+
+    @if (_error is not null)
+    {
+        <section class="monitor-alert">@_error</section>
+    }
+
+    @if (_snapshot is null)
+    {
+        <section class="monitor-panel empty">서비스 상태를 불러오는 중입니다.</section>
+    }
+    else
+    {
+        <section class="metric-grid">
+            <MetricCard Label="리스너" Value="@(_snapshot.Health.ListenersStarted ? "시작됨" : "대기")" Tone="@(_snapshot.Health.ListenersStarted ? "ok" : "warn")" />
+            <MetricCard Label="엔드포인트" Value="@_snapshot.Domains.Sum(domain => domain.EndpointCount).ToString("N0")" Tone="info" />
+            <MetricCard Label="패킷" Value="@_snapshot.Domains.Sum(domain => domain.PacketCount).ToString("N0")" Tone="info" />
+            <MetricCard Label="송신 실패" Value="@_snapshot.Health.SendFailureCount.ToString("N0")" Tone="@(_snapshot.Health.SendFailureCount == 0 ? "ok" : "danger")" />
+            <MetricCard Label="Backpressure" Value="@_snapshot.Health.BackpressureCount.ToString("N0")" Tone="@(_snapshot.Health.BackpressureCount == 0 ? "ok" : "warn")" />
+            <MetricCard Label="마지막 relay" Value="@FormatAge(_snapshot.Health.LastRelayTick)" Tone="info" />
+            <MetricCard Label="마지막 gossip" Value="@FormatAge(_snapshot.Health.LastGossipSuccess)" Tone="info" />
+            <MetricCard Label="Listen port" Value="@_snapshot.Options.ListenPortCount.ToString("N0")" Tone="info" />
+        </section>
+
+        <section class="monitor-panel">
+            <div class="panel-head">
+                <div>
+                    <div class="eyebrow">Domain</div>
+                    <h2>도메인 상태</h2>
+                </div>
+                <label class="domain-picker">
+                    <span>도메인</span>
+                    <select @onchange="OnDomainChanged" value="@SelectedDomainValue" aria-label="도메인 선택">
+                        @foreach (var domain in _snapshot.Domains)
+                        {
+                            <option value="@domain.DomainId">@domain.DomainId</option>
+                        }
+                    </select>
+                </label>
+            </div>
+
+            @if (SelectedDomainStats is null)
+            {
+                <div class="empty">표시할 도메인이 없습니다.</div>
+            }
+            else
+            {
+                var domain = SelectedDomainStats;
+                <div class="domain-summary-grid">
+                    <MetricCard Label="Endpoint" Value="@domain.EndpointCount.ToString("N0")" Tone="info" />
+                    <MetricCard Label="Packet" Value="@domain.PacketCount.ToString("N0")" Tone="info" />
+                    <MetricCard Label="마지막 패킷" Value="@FormatAge(domain.LastPacketAgeMs)" Tone="info" />
+                    <MetricCard Label="Backpressure" Value="@domain.BackpressureCount.ToString("N0")" Tone="warn" />
+                </div>
+
+                <div class="port-explain">
+                    <strong>기본 수신 포트가 2개인 이유</strong>
+                    <span>
+                        도메인마다 relay용 unicast 포트 <code>@domain.Ports.ServiceUnicastPort</code>가 열리고,
+                        multicast 관찰이 켜져 있으면 builtin multicast 포트 <code>@(domain.Ports.BuiltinMulticastPort?.ToString() ?? "off")</code>도 함께 열립니다.
+                        participant index <code>@_snapshot.Options.TargetParticipantIndexStart-@_snapshot.Options.TargetParticipantIndexEnd</code>
+                        범위는 수신 소켓이 아니라 발견된 participant에게 재전송할 대상 포트 fan-out입니다.
+                    </span>
+                </div>
+            }
+        </section>
+
+        <section class="monitor-grid">
+            <section class="monitor-panel">
+                <div class="panel-head">
+                    <div>
+                        <div class="eyebrow">Endpoints</div>
+                        <h2>@(_selectedDomain.HasValue ? $"Domain {_selectedDomain}" : "선택 없음")</h2>
+                    </div>
+                    <div class="panel-note">
+                        @(_selectedDomain.HasValue ? $"자동 갱신 중 · {FormatUnixAge(_endpointsLoadedUnixMs)}" : "도메인을 선택하세요")
+                    </div>
+                </div>
+
+                @if (!_selectedDomain.HasValue)
+                {
+                    <div class="empty">도메인을 선택하면 endpoint 상세를 조회합니다.</div>
+                }
+                else if (_endpoints.Count == 0)
+                {
+                    <div class="empty">현재 활성 endpoint가 없습니다.</div>
+                }
+                else
+                {
+                    <div class="table-wrap endpoint-table">
+                        <table>
+                            <thead>
+                            <tr>
+                                <th>주소</th>
+                                <th>Port</th>
+                                <th>마지막 확인</th>
+                                <th>Packet</th>
+                                <th>Generation</th>
+                                <th>Cache</th>
+                                <th>Origin</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            @foreach (var endpoint in _endpoints)
+                            {
+                                <tr>
+                                    <td>@endpoint.Address</td>
+                                    <td>@endpoint.Port</td>
+                                    <td>@FormatUnixAge(endpoint.LastSeenUnixMs)</td>
+                                    <td>@endpoint.PacketCount.ToString("N0")</td>
+                                    <td>@endpoint.Generation</td>
+                                    <td>@endpoint.CachedDatagrams</td>
+                                    <td>@endpoint.OriginNode</td>
+                                </tr>
+                            }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
+                <div class="info-strip">
+                    이 화면은 relay registry 기준 endpoint를 보여줍니다. Topic, QoS profile 같은 SEDP 상세 메타데이터는
+                    discovery 패킷 본문을 더 깊게 파싱해야 하므로 현재 relay hot path에서는 표시하지 않습니다.
+                </div>
+            </section>
+
+            <section class="monitor-panel">
+                <div class="panel-head">
+                    <div>
+                        <div class="eyebrow">Configuration</div>
+                        <h2>실행 설정</h2>
+                    </div>
+                </div>
+                <dl class="config-list">
+                    <dt>Bind</dt><dd>@_snapshot.Options.BindAddress:@_snapshot.Options.PeerPort</dd>
+                    <dt>Peer DNS</dt><dd>@_snapshot.Options.PeerServiceDns</dd>
+                    <dt>Pod</dt><dd>@_snapshot.Options.PodName @(_snapshot.Options.PodIp is null ? null : $"({_snapshot.Options.PodIp})")</dd>
+                    <dt>Domains</dt><dd>@DiscoveryOptions.FormatDomains(_snapshot.Options.Domains)</dd>
+                    <dt>Service index</dt><dd>@_snapshot.Options.ServiceParticipantIndex</dd>
+                    <dt>Target indexes</dt><dd>@_snapshot.Options.TargetParticipantIndexStart - @_snapshot.Options.TargetParticipantIndexEnd</dd>
+                    <dt>Multicast observer</dt><dd>@(_snapshot.Options.MulticastObserverEnabled ? $"켜짐 · {_snapshot.Options.MulticastAddress}" : "꺼짐")</dd>
+                    <dt>TTL</dt><dd>@_snapshot.Options.EndpointTtlSeconds 초</dd>
+                    <dt>Replay cache</dt><dd>@_snapshot.Options.ReplayCachePerEndpoint</dd>
+                    <dt>Max endpoints</dt><dd>@(_snapshot.Options.MaxEndpointsPerDomain == 0 ? "TTL 기준" : _snapshot.Options.MaxEndpointsPerDomain)</dd>
+                    <dt>Queue</dt><dd>@_snapshot.Options.OutboundQueueCapacity / workers @_snapshot.Options.SendWorkerCount</dd>
+                    <dt>Socket buffers</dt><dd>RX @_snapshot.Options.SocketReceiveBufferBytes.ToString("N0") / TX @_snapshot.Options.SocketSendBufferBytes.ToString("N0")</dd>
+                    <dt>Gossip</dt><dd>@_snapshot.Options.GossipIntervalSeconds 초 / resolve @_snapshot.Options.PeerResolveIntervalSeconds 초</dd>
+                    <dt>Packet log</dt><dd>@(_snapshot.Options.LogPackets ? "켜짐" : "꺼짐")</dd>
+                </dl>
+            </section>
+        </section>
+    }
+</main>
+
+@code {
+    private const string AppVersion = "v1.0.0";
+    private const string AuthorInfo = "author : 서태원\ndepartment : 미사일시스템통제기술연구소.M&S개발단.3팀\nemail : taewon.seo2@ligdna.com";
+    private static readonly TimeZoneInfo KstTimeZone = ResolveKstTimeZone();
+
+    private readonly CancellationTokenSource _refreshCts = new();
+    private DiscoveryMonitorSnapshot? _snapshot;
+    private IReadOnlyList<RegistryDebugEndpoint> _endpoints = [];
+    private string? _error;
+    private int? _selectedDomain;
+    private long _endpointsLoadedUnixMs;
+    private DateTimeOffset _currentUtc = DateTimeOffset.UtcNow;
+    private TimeDisplayMode _timeMode = TimeDisplayMode.Kst;
+    private int RefreshMode { get; set; } = 2;
+
+    private bool Ready => _snapshot?.Ready == true;
+    private DomainMonitorStats? SelectedDomainStats => _snapshot?.Domains.FirstOrDefault(domain => domain.DomainId == _selectedDomain);
+    private string SelectedDomainValue => _selectedDomain?.ToString() ?? string.Empty;
+
+    private string CurrentTimeText => _timeMode switch
+    {
+        TimeDisplayMode.Utc => _currentUtc.ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'"),
+        TimeDisplayMode.UnixEpoch => _currentUtc.ToUnixTimeMilliseconds().ToString(),
+        _ => TimeZoneInfo.ConvertTime(_currentUtc, KstTimeZone).ToString("yyyy-MM-dd HH:mm:ss.fff 'KST'")
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshAllAsync();
+        _ = RunRefreshLoopAsync();
+    }
+
+    private async Task RunRefreshLoopAsync()
+    {
+        try
+        {
+            while (!_refreshCts.IsCancellationRequested)
+            {
+                var delaySeconds = RefreshMode;
+                if (delaySeconds <= 0)
+                {
+                    await Task.Delay(500, _refreshCts.Token);
+                    continue;
+                }
+
+                await Task.Delay(TimeSpan.FromSeconds(delaySeconds), _refreshCts.Token);
+                await InvokeAsync(RefreshAllAsync);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal component disposal path.
+        }
+    }
+
+    private async Task RefreshAllAsync()
+    {
+        try
+        {
+            _currentUtc = DateTimeOffset.UtcNow;
+            _snapshot = MonitorService.SnapshotStatus(_currentUtc);
+            EnsureSelectedDomain();
+
+            if (_selectedDomain.HasValue)
+            {
+                var endpointSnapshot = MonitorService.SnapshotEndpoints(_currentUtc, _selectedDomain);
+                _endpoints = endpointSnapshot.Endpoints;
+                _endpointsLoadedUnixMs = endpointSnapshot.CreatedUnixMs;
+            }
+
+            _error = null;
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task OnDomainChanged(ChangeEventArgs args)
+    {
+        if (int.TryParse(args.Value?.ToString(), out var domainId))
+        {
+            _selectedDomain = domainId;
+            await RefreshAllAsync();
+        }
+    }
+
+    private Task OnRefreshIntervalChanged(ChangeEventArgs args)
+    {
+        if (int.TryParse(args.Value?.ToString(), out var seconds))
+            RefreshMode = seconds;
+        return Task.CompletedTask;
+    }
+
+    private Task OnTimeModeChanged(ChangeEventArgs args)
+    {
+        if (Enum.TryParse<TimeDisplayMode>(args.Value?.ToString(), out var mode))
+            _timeMode = mode;
+        return Task.CompletedTask;
+    }
+
+    private void EnsureSelectedDomain()
+    {
+        if (_snapshot is null || _snapshot.Domains.Count == 0)
+        {
+            _selectedDomain = null;
+            _endpoints = [];
+            return;
+        }
+
+        if (!_selectedDomain.HasValue || !_snapshot.Domains.Any(domain => domain.DomainId == _selectedDomain.Value))
+            _selectedDomain = _snapshot.Domains[0].DomainId;
+    }
+
+    private static string FormatAge(DateTimeOffset value)
+        => value == DateTimeOffset.MinValue ? "없음" : FormatAgeMilliseconds(Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - value.ToUnixTimeMilliseconds()));
+
+    private static string FormatUnixAge(long unixMs)
+        => unixMs <= 0 ? "없음" : FormatAgeMilliseconds(Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - unixMs));
+
+    private static string FormatAge(long ageMs)
+        => ageMs < 0 ? "없음" : FormatAgeMilliseconds(ageMs);
+
+    private static string FormatAgeMilliseconds(long ageMs)
+    {
+        if (ageMs < 1000)
+            return $"{ageMs}ms 전";
+        if (ageMs < 60_000)
+            return $"{ageMs / 1000.0:0.0}초 전";
+        if (ageMs < 3_600_000)
+            return $"{ageMs / 60_000.0:0.0}분 전";
+        return $"{ageMs / 3_600_000.0:0.0}시간 전";
+    }
+
+    private static TimeZoneInfo ResolveKstTimeZone()
+    {
+        try
+        {
+            return TimeZoneInfo.FindSystemTimeZoneById("Asia/Seoul");
+        }
+        catch (TimeZoneNotFoundException)
+        {
+        }
+        catch (InvalidTimeZoneException)
+        {
+        }
+
+        try
+        {
+            return TimeZoneInfo.FindSystemTimeZoneById("Korea Standard Time");
+        }
+        catch (TimeZoneNotFoundException)
+        {
+        }
+        catch (InvalidTimeZoneException)
+        {
+        }
+
+        return TimeZoneInfo.CreateCustomTimeZone("KST", TimeSpan.FromHours(9), "KST", "KST");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _refreshCts.CancelAsync();
+        _refreshCts.Dispose();
+    }
+
+    private enum TimeDisplayMode
+    {
+        Kst,
+        Utc,
+        UnixEpoch
+    }
+}

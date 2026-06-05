@@ -1,0 +1,14 @@
+<Router AppAssembly="@typeof(DiscoveryOptions).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="@routeData" />
+    </Found>
+    <NotFound>
+        <PageTitle>DDS Discovery Service</PageTitle>
+        <main class="monitor-shell">
+            <section class="monitor-panel">
+                <h1>페이지를 찾을 수 없습니다</h1>
+                <a href="/ui">모니터링 화면으로 이동</a>
+            </section>
+        </main>
+    </NotFound>
+</Router>
