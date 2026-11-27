@@ -3,6 +3,7 @@ namespace DDSDiscoveryService.Monitoring;
 public sealed class DiscoveryMonitorService
 {
     private static readonly TimeSpan RelayReadyWindow = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan FailureReadyWindow = TimeSpan.FromSeconds(30);
 
     private readonly DiscoveryOptions _options;
     private readonly EndpointRegistry _registry;
@@ -82,7 +83,11 @@ public sealed class DiscoveryMonitorService
     {
         var relayHealthy = health.LastRelayTick == DateTimeOffset.MinValue
             || now - health.LastRelayTick < RelayReadyWindow;
-        return health.ListenersStarted && relayHealthy;
+        var sendHealthy = health.LastSendFailure == DateTimeOffset.MinValue
+            || now - health.LastSendFailure >= FailureReadyWindow;
+        var queueHealthy = health.LastBackpressure == DateTimeOffset.MinValue
+            || now - health.LastBackpressure >= FailureReadyWindow;
+        return health.ListenersStarted && relayHealthy && sendHealthy && queueHealthy;
     }
 
     private static DiscoveryOptionsSummary BuildOptionsSummary(
@@ -93,6 +98,7 @@ public sealed class DiscoveryMonitorService
             options.BindAddress.ToString(),
             options.PeerPort,
             options.PeerServiceDns,
+            options.GossipEnabled,
             options.PodName,
             options.PodIp?.ToString(),
             options.Domains,

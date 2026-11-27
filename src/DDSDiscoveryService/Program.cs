@@ -51,6 +51,7 @@ app.MapGet("/metrics", (EndpointRegistry registry, HealthState health) =>
         dds_discovery_endpoints {registry.Count}
         dds_discovery_send_failures_total {state.SendFailureCount}
         dds_discovery_backpressure_total {state.BackpressureCount}
+        dds_discovery_loopback_drops_total {state.LoopbackDropCount}
         """
     };
 
@@ -63,6 +64,9 @@ app.MapGet("/metrics", (EndpointRegistry registry, HealthState health) =>
 
     foreach (var item in state.BackpressureByDomain.OrderBy(pair => pair.Key))
         lines.Add($"dds_discovery_domain_backpressure_total{{domain=\"{item.Key}\"}} {item.Value}");
+
+    foreach (var item in state.LoopbackDropsByDomain.OrderBy(pair => pair.Key))
+        lines.Add($"dds_discovery_domain_loopback_drops_total{{domain=\"{item.Key}\"}} {item.Value}");
 
     return Results.Text(string.Join(Environment.NewLine, lines), "text/plain");
 });

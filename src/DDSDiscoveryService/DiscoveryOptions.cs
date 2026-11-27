@@ -25,6 +25,7 @@ public sealed record DiscoveryOptions(
     int SocketSendBufferBytes,
     int PeerPort,
     string PeerServiceDns,
+    bool GossipEnabled,
     string PodName,
     IPAddress? PodIp,
     TimeSpan GossipInterval,
@@ -118,6 +119,7 @@ public sealed record DiscoveryOptions(
         var sendBuffer = Environment.GetEnvironmentVariable("DDS_DISCOVERY_SOCKET_SEND_BUFFER_BYTES");
         var peerPort = Environment.GetEnvironmentVariable("DDS_DISCOVERY_PEER_PORT");
         var peerServiceDns = Environment.GetEnvironmentVariable("DDS_DISCOVERY_PEER_SERVICE_DNS");
+        var gossipEnabled = Environment.GetEnvironmentVariable("DDS_DISCOVERY_GOSSIP_ENABLED");
         var podName = Environment.GetEnvironmentVariable("POD_NAME")
             ?? Environment.GetEnvironmentVariable("HOSTNAME");
         var podIp = Environment.GetEnvironmentVariable("POD_IP");
@@ -150,6 +152,7 @@ public sealed record DiscoveryOptions(
             int.TryParse(sendBuffer, out var sb) && sb > 0 ? sb : 1024 * 1024,
             int.TryParse(peerPort, out var pp) && pp > 0 ? pp : 8080,
             string.IsNullOrWhiteSpace(peerServiceDns) ? "dds-discovery-peer.default.svc.cluster.local" : peerServiceDns,
+            !bool.TryParse(gossipEnabled, out var ge) || ge,
             string.IsNullOrWhiteSpace(podName) ? Environment.MachineName : podName,
             IPAddress.TryParse(podIp, out var pi) ? pi : null,
             TimeSpan.FromSeconds(int.TryParse(gossipInterval, out var gi) && gi > 0 ? gi : 2),

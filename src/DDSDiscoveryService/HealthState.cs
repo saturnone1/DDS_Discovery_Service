@@ -4,6 +4,7 @@ public sealed class HealthState
 {
     private readonly object _gate = new();
     private readonly Dictionary<int, long> _backpressureByDomain = [];
+    private readonly Dictionary<int, long> _loopbackDropsByDomain = [];
 
     public bool ListenersStarted { get; private set; }
 
@@ -15,7 +16,13 @@ public sealed class HealthState
 
     public long SendFailureCount { get; private set; }
 
+    public DateTimeOffset LastSendFailure { get; private set; } = DateTimeOffset.MinValue;
+
     public long BackpressureCount { get; private set; }
+
+    public DateTimeOffset LastBackpressure { get; private set; } = DateTimeOffset.MinValue;
+
+    public long LoopbackDropCount { get; private set; }
 
     public void MarkListenersStarted()
     {
@@ -41,18 +48,31 @@ public sealed class HealthState
             LastGossipSuccess = now;
     }
 
-    public void IncrementSendFailure()
+    public void IncrementSendFailure(DateTimeOffset? now = null)
     {
         lock (_gate)
+        {
             SendFailureCount++;
+            LastSendFailure = now ?? DateTimeOffset.UtcNow;
+        }
     }
 
-    public void IncrementBackpressure(int domainId)
+    public void IncrementBackpressure(int domainId, DateTimeOffset? now = null)
     {
         lock (_gate)
         {
             BackpressureCount++;
+            LastBackpressure = now ?? DateTimeOffset.UtcNow;
             _backpressureByDomain[domainId] = _backpressureByDomain.GetValueOrDefault(domainId) + 1;
+        }
+    }
+
+    public void IncrementLoopbackDrop(int domainId)
+    {
+        lock (_gate)
+        {
+            LoopbackDropCount++;
+            _loopbackDropsByDomain[domainId] = _loopbackDropsByDomain.GetValueOrDefault(domainId) + 1;
         }
     }
 
@@ -65,8 +85,14 @@ public sealed class HealthState
                 LastGossipSuccess,
                 LastGossipAttempt,
                 SendFailureCount,
+                LastSendFailure,
                 BackpressureCount,
+                LastBackpressure,
+                LoopbackDropCount,
                 _backpressureByDomain
+                    .OrderBy(pair => pair.Key)
+                    .ToDictionary(pair => pair.Key, pair => pair.Value),
+                _loopbackDropsByDomain
                     .OrderBy(pair => pair.Key)
                     .ToDictionary(pair => pair.Key, pair => pair.Value));
     }
@@ -78,5 +104,9 @@ public sealed record HealthSnapshot(
     DateTimeOffset LastGossipSuccess,
     DateTimeOffset LastGossipAttempt,
     long SendFailureCount,
+    DateTimeOffset LastSendFailure,
     long BackpressureCount,
-    IReadOnlyDictionary<int, long> BackpressureByDomain);
+    DateTimeOffset LastBackpressure,
+    long LoopbackDropCount,
+    IReadOnlyDictionary<int, long> BackpressureByDomain,
+    IReadOnlyDictionary<int, long> LoopbackDropsByDomain);
