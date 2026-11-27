@@ -55,6 +55,7 @@
             <MetricCard Label="패킷" Value="@_snapshot.Domains.Sum(domain => domain.PacketCount).ToString("N0")" Tone="info" />
             <MetricCard Label="송신 실패" Value="@_snapshot.Health.SendFailureCount.ToString("N0")" Tone="@(_snapshot.Health.SendFailureCount == 0 ? "ok" : "danger")" />
             <MetricCard Label="Backpressure" Value="@_snapshot.Health.BackpressureCount.ToString("N0")" Tone="@(_snapshot.Health.BackpressureCount == 0 ? "ok" : "warn")" />
+            <MetricCard Label="루프 차단" Value="@_snapshot.Health.LoopbackDropCount.ToString("N0")" Tone="@(_snapshot.Health.LoopbackDropCount == 0 ? "ok" : "info")" />
             <MetricCard Label="마지막 relay" Value="@FormatAge(_snapshot.Health.LastRelayTick)" Tone="info" />
             <MetricCard Label="마지막 gossip" Value="@FormatAge(_snapshot.Health.LastGossipSuccess)" Tone="info" />
             <MetricCard Label="Listen port" Value="@_snapshot.Options.ListenPortCount.ToString("N0")" Tone="info" />
@@ -133,7 +134,7 @@
                                 <th>Port</th>
                                 <th>마지막 확인</th>
                                 <th>Packet</th>
-                                <th>Generation</th>
+                                <th>세대 갱신</th>
                                 <th>Cache</th>
                                 <th>Origin</th>
                             </tr>
@@ -146,7 +147,7 @@
                                     <td>@endpoint.Port</td>
                                     <td>@FormatUnixAge(endpoint.LastSeenUnixMs)</td>
                                     <td>@endpoint.PacketCount.ToString("N0")</td>
-                                    <td>@endpoint.Generation</td>
+                                    <td>@FormatUnixAge(endpoint.Generation)</td>
                                     <td>@endpoint.CachedDatagrams</td>
                                     <td>@endpoint.OriginNode</td>
                                 </tr>
@@ -182,7 +183,7 @@
                     <dt>Max endpoints</dt><dd>@(_snapshot.Options.MaxEndpointsPerDomain == 0 ? "TTL 기준" : _snapshot.Options.MaxEndpointsPerDomain)</dd>
                     <dt>Queue</dt><dd>@_snapshot.Options.OutboundQueueCapacity / workers @_snapshot.Options.SendWorkerCount</dd>
                     <dt>Socket buffers</dt><dd>RX @_snapshot.Options.SocketReceiveBufferBytes.ToString("N0") / TX @_snapshot.Options.SocketSendBufferBytes.ToString("N0")</dd>
-                    <dt>Gossip</dt><dd>@_snapshot.Options.GossipIntervalSeconds 초 / resolve @_snapshot.Options.PeerResolveIntervalSeconds 초</dd>
+                    <dt>Gossip</dt><dd>@(_snapshot.Options.GossipEnabled ? $"{_snapshot.Options.GossipIntervalSeconds} 초 / resolve {_snapshot.Options.PeerResolveIntervalSeconds} 초" : "꺼짐")</dd>
                     <dt>Packet log</dt><dd>@(_snapshot.Options.LogPackets ? "켜짐" : "꺼짐")</dd>
                 </dl>
             </section>

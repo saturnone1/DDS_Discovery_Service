@@ -33,6 +33,12 @@ public sealed class GossipSyncService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (!_options.GossipEnabled)
+        {
+            _logger.LogInformation("DDS discovery gossip is disabled");
+            return;
+        }
+
         using var timer = new PeriodicTimer(_options.GossipInterval);
 
         while (!stoppingToken.IsCancellationRequested)

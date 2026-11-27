@@ -12,6 +12,7 @@ public sealed class UdpDiscoveryRelay : BackgroundService
     private readonly EndpointRegistry _registry;
     private readonly HealthState _health;
     private readonly ILogger<UdpDiscoveryRelay> _logger;
+    private readonly RecentOutboundDatagrams _recentOutbound = new();
 
     public UdpDiscoveryRelay(
         DiscoveryOptions options,
@@ -128,6 +129,12 @@ public sealed class UdpDiscoveryRelay : BackgroundService
             }
 
             var now = DateTimeOffset.UtcNow;
+            if (_recentOutbound.WasRecentlySent(domainId, result.Buffer, now))
+            {
+                _health.IncrementLoopbackDrop(domainId);
+                continue;
+            }
+
             var upsert = _registry.UpsertLocal(domainId, result.RemoteEndPoint, result.Buffer, now);
 
             if (_options.LogPackets)
@@ -227,6 +234,7 @@ public sealed class UdpDiscoveryRelay : BackgroundService
         try
         {
             await udp.SendAsync(datagram, target, cancellationToken);
+            _recentOutbound.Record(domainId, datagram, DateTimeOffset.UtcNow);
             if (_options.LogPackets)
                 _logger.LogInformation("DDS discovery {Operation} sent domain={DomainId} to {Endpoint} bytes={Bytes}", operation, domainId, target, datagram.Length);
         }

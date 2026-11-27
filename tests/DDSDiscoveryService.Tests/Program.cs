@@ -23,6 +23,8 @@ internal static class Program
             ("Max endpoint guard is disabled by default", MaxEndpointGuardIsDisabledByDefault),
             ("Gossip snapshot includes cached datagram hashes", GossipSnapshotIncludesCachedDatagramHashes),
             ("Backpressure is tracked by domain", BackpressureIsTrackedByDomain),
+            ("Recent outbound datagrams suppress immediate loopback", RecentOutboundDatagramsSuppressImmediateLoopback),
+            ("Recent backpressure makes readiness fail temporarily", RecentBackpressureMakesReadinessFailTemporarily),
             ("Debug snapshot can target one domain", DebugSnapshotCanTargetOneDomain),
         };
 
@@ -197,6 +199,34 @@ internal static class Program
         Assert(snapshot.BackpressureByDomain[2] == 2);
     }
 
+    private static void RecentOutboundDatagramsSuppressImmediateLoopback()
+    {
+        var history = new RecentOutboundDatagrams(TimeSpan.FromSeconds(1), capacity: 4);
+        var now = DateTimeOffset.UtcNow;
+        var payload = "RTPS-loop"u8.ToArray();
+
+        history.Record(0, payload, now);
+
+        Assert(history.WasRecentlySent(0, payload, now.AddMilliseconds(100)));
+        Assert(!history.WasRecentlySent(1, payload, now.AddMilliseconds(100)));
+        Assert(!history.WasRecentlySent(0, payload, now.AddSeconds(2)));
+    }
+
+    private static void RecentBackpressureMakesReadinessFailTemporarily()
+    {
+        var health = new HealthState();
+        var now = DateTimeOffset.UtcNow;
+        health.MarkListenersStarted();
+        health.MarkRelayTick(now);
+        health.IncrementBackpressure(0, now);
+        var snapshot = health.Snapshot();
+
+        Assert(!DDSDiscoveryService.Monitoring.DiscoveryMonitorService.IsReady(snapshot, now));
+        var recoveredAt = now.AddSeconds(31);
+        health.MarkRelayTick(recoveredAt);
+        Assert(DDSDiscoveryService.Monitoring.DiscoveryMonitorService.IsReady(health.Snapshot(), recoveredAt));
+    }
+
     private static void DebugSnapshotCanTargetOneDomain()
     {
         var registry = CreateRegistry();
@@ -239,6 +269,7 @@ internal static class Program
             1024 * 1024,
             8080,
             "dds-discovery-peer.default.svc.cluster.local",
+            true,
             "test-node",
             null,
             TimeSpan.FromSeconds(2),

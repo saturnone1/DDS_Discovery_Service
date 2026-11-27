@@ -29,6 +29,7 @@ public sealed record DiscoveryOptionsSummary(
     string BindAddress,
     int PeerPort,
     string PeerServiceDns,
+    bool GossipEnabled,
     string PodName,
     string? PodIp,
     IReadOnlyList<int> Domains,

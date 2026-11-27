@@ -51,10 +51,14 @@ DDS_DISCOVERY_SOCKET_RECEIVE_BUFFER_BYTES=4194304
 DDS_DISCOVERY_SOCKET_SEND_BUFFER_BYTES=1048576
 DDS_DISCOVERY_PEER_PORT=8080
 DDS_DISCOVERY_PEER_SERVICE_DNS=dds-discovery-peer.default.svc.cluster.local
+DDS_DISCOVERY_GOSSIP_ENABLED=true
 DDS_DISCOVERY_GOSSIP_INTERVAL_SECONDS=2
 DDS_DISCOVERY_PEER_RESOLVE_INTERVAL_SECONDS=10
 DDS_DISCOVERY_LOG_PACKETS=false
 ```
+
+Set `DDS_DISCOVERY_GOSSIP_ENABLED=false` for a standalone local container so it
+does not repeatedly resolve the Kubernetes peer service name.
 
 The relay accepts UDP datagrams whose first four bytes are `RTPS`, registers
 the source endpoint under the domain inferred from the local UDP port, replays
